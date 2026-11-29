@@ -54,13 +54,19 @@ def _json_safe(value: Any) -> Any:
         return repr(value)
 
 
-def create_run(session: Session, dag_id: str, definition: dict[str, Any]) -> RunRecord:
+def create_run(
+    session: Session,
+    dag_id: str,
+    definition: dict[str, Any],
+    scheduled_for: datetime | None = None,
+) -> RunRecord:
     run = RunRecord(
         run_id=str(uuid.uuid4()),
         dag_id=dag_id,
         status="running",
         started_at=utcnow(),
         finished_at=None,
+        scheduled_for=scheduled_for,
         tasks=[
             TaskRunRecord(task_id=task["task_id"], state="pending", attempts=0)
             for task in definition["tasks"]

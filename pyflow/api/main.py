@@ -8,24 +8,48 @@ written to the database as they progress.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
-
 from fastapi import Depends, FastAPI, HTTPException, Response
+from pydantic import BaseModel, model_validator
+from croniter import croniter
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pyflow import __version__, runner
 from pyflow.db import DagRecord, RunRecord, get_session, init_db
 from pyflow.definitions import DAGDefinition, build_dag
+from pyflow.scheduler import start_scheduler, stop_scheduler
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    init_db()  # create tables / add new columns if needed
+    init_db()
     runner.mark_interrupted_runs()
-    yield
 
+    scheduler_task = start_scheduler()
+
+    try:
+        yield
+    finally:
+        await stop_scheduler(scheduler_task)
+
+
+class BackfillRequest(BaseModel):
+    start_date: datetime
+    end_date: datetime
+
+    @model_validator(mode="after")
+    def validate_dates(self):
+        if self.start_date.tzinfo is None or self.start_date.utcoffset() is None:
+            raise ValueError("start_date must include a timezone.")
+
+        if self.end_date.tzinfo is None or self.end_date.utcoffset() is None:
+            raise ValueError("end_date must include a timezone.")
+        if self.start_date > self.end_date:
+            raise ValueError("start_date must be before or equal to end_date.")
+        return self
 
 app = FastAPI(
     title="PyFlow Orchestrator",
@@ -51,6 +75,7 @@ def run_to_dict(run: RunRecord) -> dict[str, Any]:
         "status": run.status,
         "started_at": _iso(run.started_at),
         "finished_at": _iso(run.finished_at),
+        "scheduled_for": _iso(run.scheduled_for),
         "tasks": {
             task.task_id: {
                 "state": task.state,
@@ -177,6 +202,90 @@ async def trigger_dag(
         session.expire_all()
         run = session.get(RunRecord, run.run_id)
     return run_to_dict(run)
+
+
+
+@app.post("/dags/{dag_id}/backfill", status_code=202)
+async def backfill_dag(
+    dag_id: str,
+    request: BackfillRequest,
+    session: Session = Depends(get_session),
+):
+    record = _get_dag_or_404(session, dag_id)
+
+    if record.is_paused:
+        raise HTTPException(status_code=409, detail="DAG is paused.")
+
+    definition = record.definition
+    schedule = definition.get("schedule")
+    if not schedule:
+        raise HTTPException(
+            status_code=400,
+            detail="DAG must have a cron schedule to support backfill.",
+        )
+
+    start = request.start_date.astimezone(timezone.utc)
+    end = request.end_date.astimezone(timezone.utc)
+
+    iterator = croniter(schedule, start - timedelta(seconds=1))
+    occurrences = []
+
+    while True:
+        occurrence = iterator.get_next(datetime)
+        if occurrence > end:
+            break
+
+        occurrences.append(occurrence)
+
+        if len(occurrences) > 10000:
+            raise HTTPException(
+                status_code=400,
+                detail="Backfill exceeds the maximum of 10000 runs.",
+            )
+
+    # One query up front for runs that already exist, instead of one failed
+    # INSERT per duplicate. The unique constraint stays as the safety net.
+    existing: set[datetime] = set()
+    if occurrences:
+        rows = session.execute(
+            select(RunRecord.scheduled_for).where(
+                RunRecord.dag_id == dag_id,
+                RunRecord.scheduled_for >= occurrences[0],
+                RunRecord.scheduled_for <= occurrences[-1],
+            )
+        ).scalars()
+        existing = {
+            ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+            for ts in rows
+            if ts is not None
+        }
+
+    created = []
+    skipped = 0
+
+    for occurrence in occurrences:
+        if occurrence in existing:
+            skipped += 1
+            continue
+        try:
+            run = runner.create_run(
+                session,
+                dag_id,
+                definition,
+                scheduled_for=occurrence,
+            )
+            runner.launch(run.run_id, definition)
+            created.append(run_to_dict(run))
+        except IntegrityError:
+            session.rollback()
+            skipped += 1
+
+    return {
+        "dag_id": dag_id,
+        "created_count": len(created),
+        "skipped_count": skipped,
+        "runs": created,
+    }
 
 
 @app.get("/runs")

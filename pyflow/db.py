@@ -19,6 +19,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     create_engine,
     false,
     inspect,
@@ -67,12 +68,18 @@ class RunRecord(Base):
     """One execution of a workflow."""
 
     __tablename__ = "runs"
+    __table_args__ = (
+    UniqueConstraint("dag_id", "scheduled_for", name="uq_run_dag_scheduled_for"),
+)
 
     run_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     dag_id: Mapped[str] = mapped_column(ForeignKey("dags.dag_id"), index=True)
     status: Mapped[str] = mapped_column(String(20))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scheduled_for: Mapped[datetime | None] = mapped_column(
+    DateTime(timezone=True), nullable=True
+)
 
     dag: Mapped[DagRecord] = relationship(back_populates="runs")
     tasks: Mapped[list["TaskRunRecord"]] = relationship(
@@ -163,6 +170,14 @@ def init_db(engine: Engine | None = None) -> None:
     Base.metadata.create_all(engine)
     add_missing_columns(engine)
 
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS "
+                "uq_run_dag_scheduled_for "
+                "ON runs (dag_id, scheduled_for)"
+            )
+        )
 
 @lru_cache
 def get_session_factory() -> sessionmaker[Session]:
