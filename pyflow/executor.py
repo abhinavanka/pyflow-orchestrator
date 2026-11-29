@@ -65,11 +65,17 @@ class RunResult:
 
 
 StateCallback = Callable[[TaskResult], None]
+LogCallback = Callable[[str, str, str], None]  # (task_id, level, message)
 SleepFn = Callable[[float], Awaitable[None]]
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _short(value: Any, limit: int = 300) -> str:
+    text = repr(value)
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
 def retry_delay_for(task: Task, retry_number: int) -> float:
@@ -82,6 +88,7 @@ async def run_dag(
     *,
     max_concurrency: int = 4,
     on_state_change: StateCallback | None = None,
+    on_log: LogCallback | None = None,
     gate: asyncio.Event | None = None,
     sleep: SleepFn = asyncio.sleep,
 ) -> RunResult:
@@ -94,6 +101,7 @@ async def run_dag(
       and skipped. Unrelated branches keep running.
     - `max_concurrency` caps how many task attempts execute at the same time.
     - `gate`: when given and cleared, no new attempt starts until it is set again.
+    - `on_log`: called with (task_id, level, message) for each lifecycle event.
     - `sleep` is injectable so tests can fake the backoff waits.
     """
     if max_concurrency < 1:
@@ -110,6 +118,10 @@ async def run_dag(
         if on_state_change:
             on_state_change(result)
 
+    def log(task_id: str, level: str, message: str) -> None:
+        if on_log:
+            on_log(task_id, level, message)
+
     async def execute(task_id: str) -> None:
         result = run.tasks[task_id]
         task = dag.tasks[task_id]
@@ -125,6 +137,7 @@ async def run_dag(
                 if result.started_at is None:
                     result.started_at = _now()
                 emit(result)
+                log(task_id, "INFO", f"Attempt {result.attempts} started")
                 try:
                     if inspect.iscoroutinefunction(task.fn):
                         result.result = await task.fn()
@@ -132,13 +145,29 @@ async def run_dag(
                         result.result = await asyncio.to_thread(task.fn)
                     result.error = None
                     result.state = TaskState.SUCCESS
+                    log(
+                        task_id,
+                        "INFO",
+                        f"Attempt {result.attempts} succeeded: {_short(result.result)}",
+                    )
                 except Exception as exc:  # noqa: BLE001 - a task may raise anything
                     result.error = f"{type(exc).__name__}: {exc}"
+                    log(task_id, "ERROR", f"Attempt {result.attempts} failed: {result.error}")
                     if retry_number < task.retries:
                         result.state = TaskState.RETRYING
                         delay = retry_delay_for(task, retry_number)
+                        log(
+                            task_id,
+                            "WARNING",
+                            f"Retrying in {delay:g}s (retry {retry_number + 1} of {task.retries})",
+                        )
                     else:
                         result.state = TaskState.FAILED
+                        log(
+                            task_id,
+                            "ERROR",
+                            f"Failed permanently after {result.attempts} attempt(s)",
+                        )
 
             if delay is None:  # finished for good (success, or failed with no retries left)
                 result.finished_at = _now()
@@ -156,6 +185,7 @@ async def run_dag(
                 child_result.state = TaskState.UPSTREAM_FAILED
                 child_result.finished_at = _now()
                 emit(child_result)
+                log(child, "WARNING", f"Skipped because upstream task '{task_id}' failed")
 
     def launch_ready() -> None:
         for task_id, deps in waiting_on.items():

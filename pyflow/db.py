@@ -104,7 +104,17 @@ class TaskRunRecord(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     run: Mapped[RunRecord] = relationship(back_populates="tasks")
+class TaskLogRecord(Base):
+    """One log line produced while a task ran."""
 
+    __tablename__ = "task_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.run_id"), index=True)
+    task_id: Mapped[str] = mapped_column(String(200))
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    level: Mapped[str] = mapped_column(String(10))
+    message: Mapped[str] = mapped_column(Text)
 
 # -- engine / session plumbing ------------------------------------------------
 

@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pyflow import __version__, runner
-from pyflow.db import DagRecord, RunRecord, get_session, init_db
+from pyflow.db import DagRecord, RunRecord, TaskLogRecord, get_session, init_db
 from pyflow.definitions import DAGDefinition, build_dag
 from pyflow.scheduler import start_scheduler, stop_scheduler
 
@@ -308,6 +308,38 @@ def get_run(run_id: str, session: Session = Depends(get_session)):
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
     return run_to_dict(run)
+@app.get("/runs/{run_id}/logs")
+def get_run_logs(
+    run_id: str,
+    task_id: str | None = None,
+    after_id: int = 0,
+    limit: int = 500,
+    session: Session = Depends(get_session),
+):
+    """Log lines for a run, oldest first. Pass `after_id` (the id of the last line
+    you already have) to fetch only newer lines when polling."""
+    if session.get(RunRecord, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    query = (
+        select(TaskLogRecord)
+        .where(TaskLogRecord.run_id == run_id, TaskLogRecord.id > after_id)
+        .order_by(TaskLogRecord.id)
+        .limit(max(1, min(limit, 2000)))
+    )
+    if task_id:
+        query = query.where(TaskLogRecord.task_id == task_id)
+
+    return [
+        {
+            "id": row.id,
+            "task_id": row.task_id,
+            "ts": _iso(row.ts),
+            "level": row.level,
+            "message": row.message,
+        }
+        for row in session.scalars(query).all()
+    ]
 
 
 @app.post("/runs/{run_id}/pause")

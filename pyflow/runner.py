@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from pyflow import alerts, db
 from pyflow.config import get_settings
-from pyflow.db import RunRecord, TaskRunRecord, utcnow
+from pyflow.db import RunRecord, TaskLogRecord, TaskRunRecord, utcnow
 from pyflow.definitions import DAGDefinition, build_dag
 from pyflow.executor import FINAL_STATES, TaskResult, TaskState, run_dag
 
@@ -107,7 +107,16 @@ def _persist_task(run_id: str, result: TaskResult) -> None:
     except Exception:  # noqa: BLE001 - a database hiccup must not kill the run
         log.exception("Could not save state of task %s in run %s", result.task_id, run_id)
 
-
+def _persist_log(run_id: str, task_id: str, level: str, message: str) -> None:
+    """Called by the executor for every log line a task produces."""
+    try:
+        with db.get_session_factory()() as session:
+            session.add(
+                TaskLogRecord(run_id=run_id, task_id=task_id, level=level, message=message)
+            )
+            session.commit()
+    except Exception:  # noqa: BLE001 - losing a log line must not kill the run
+        log.exception("Could not save log line of task %s in run %s", task_id, run_id)
 def _finalize(run_id: str, status: str) -> None:
     with db.get_session_factory()() as session:
         run = session.get(RunRecord, run_id)
@@ -125,6 +134,7 @@ async def _execute(run_id: str, definition: dict[str, Any], control: RunControl)
         result = await run_dag(
             dag,
             on_state_change=lambda task: _persist_task(run_id, task),
+            on_log=lambda task_id, level, message: _persist_log(run_id, task_id, level, message),
             gate=control.gate,
         )
         status = "success" if result.success else "failed"
