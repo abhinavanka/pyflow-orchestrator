@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, model_validator
 from croniter import croniter
@@ -57,6 +58,12 @@ app = FastAPI(
     version=__version__,
     lifespan=lifespan,
 )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -97,6 +104,7 @@ def dag_summary(record: DagRecord) -> dict[str, Any]:
         "dag_id": record.dag_id,
         "description": record.description,
         "is_paused": record.is_paused,
+                "schedule": record.definition.get("schedule"),
         "task_count": len(tasks),
         "tasks": tasks,
     }
@@ -120,8 +128,26 @@ def health() -> dict[str, str]:
 @app.get("/dags")
 def list_dags(session: Session = Depends(get_session)):
     records = session.scalars(select(DagRecord).order_by(DagRecord.created_at)).all()
-    return [dag_summary(record) for record in records]
-
+    summaries = []
+    for record in records:
+        summary = dag_summary(record)
+        last = session.scalars(
+            select(RunRecord)
+            .where(RunRecord.dag_id == record.dag_id)
+            .order_by(RunRecord.started_at.desc())
+            .limit(1)
+        ).first()
+        summary["last_run"] = (
+            None
+            if last is None
+            else {
+                "run_id": last.run_id,
+                "status": last.status,
+                "started_at": _iso(last.started_at),
+            }
+        )
+        summaries.append(summary)
+    return summaries
 
 @app.post("/dags", status_code=201)
 def create_dag(definition: DAGDefinition, session: Session = Depends(get_session)):
@@ -356,6 +382,54 @@ def resume_run(run_id: str):
         raise HTTPException(status_code=409, detail="Run is not active (finished, or unknown)")
     return {"run_id": run_id, "status": "running"}
 
+@app.get("/metrics")
+def metrics(session: Session = Depends(get_session)):
+    """Run counts, success rate and durations, overall and per workflow."""
+    runs = session.scalars(select(RunRecord)).all()
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+
+    def aware(value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
+    per_dag: dict[str, dict[str, Any]] = {}
+    failed_last_24h = 0
+    for run in runs:
+        entry = per_dag.setdefault(
+            run.dag_id,
+            {"dag_id": run.dag_id, "runs": 0, "success": 0, "failed": 0, "durations": []},
+        )
+        entry["runs"] += 1
+        if run.status == "success":
+            entry["success"] += 1
+        elif run.status == "failed":
+            entry["failed"] += 1
+
+        started, finished = aware(run.started_at), aware(run.finished_at)
+        if started and finished:
+            entry["durations"].append((finished - started).total_seconds())
+        if run.status == "failed" and finished is not None and finished >= since:
+            failed_last_24h += 1
+
+    dags = []
+    for entry in per_dag.values():
+        durations = entry.pop("durations")
+        entry["avg_duration_seconds"] = (
+            round(sum(durations) / len(durations), 3) if durations else None
+        )
+        entry["max_duration_seconds"] = round(max(durations), 3) if durations else None
+        dags.append(entry)
+
+    finished_runs = [r for r in runs if r.status in ("success", "failed")]
+    successes = sum(1 for r in finished_runs if r.status == "success")
+    return {
+        "total_runs": len(runs),
+        "active_runs": sum(1 for r in runs if r.status in ("running", "paused")),
+        "success_rate": round(successes / len(finished_runs), 4) if finished_runs else None,
+        "failed_last_24h": failed_last_24h,
+        "dags": dags,
+    }
 
 # -- built-in alert receiver (for demos) ---------------------------------------
 
