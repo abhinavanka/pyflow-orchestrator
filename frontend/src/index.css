@@ -63,3 +63,8 @@ h2 { font-size: 16px; margin: 0 0 12px; }
 .logs .muted { color: #8b949e; }
 .log-time { color: #8b949e; }
 .log-task { color: #79c0ff; }
+
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat { margin-bottom: 0; }
+.stat .label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.stat-value { font-size: 28px; font-weight: 700; }
