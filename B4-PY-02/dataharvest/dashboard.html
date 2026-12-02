@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DataHarvest Admin</title>
+<style>
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: Arial, sans-serif;
+}
+header {
+    padding: 24px 5%;
+    background: #111827;
+    border-bottom: 1px solid #334155;
+}
+h1 { margin: 0; color: #34d399; }
+.subtitle { color: #94a3b8; }
+main { padding: 24px 5%; }
+.controls {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 24px;
+}
+input, button {
+    padding: 12px;
+    border-radius: 8px;
+    border: 1px solid #475569;
+}
+input { background: #1e293b; color: white; }
+button {
+    background: #34d399;
+    color: #052e16;
+    font-weight: bold;
+    cursor: pointer;
+}
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+}
+.card, section {
+    background: #1e293b;
+    border: 1px solid #334155;
+    padding: 20px;
+    border-radius: 12px;
+}
+.label { color: #94a3b8; font-size: 14px; }
+.value { font-size: 30px; font-weight: bold; margin-top: 10px; }
+section { margin-top: 24px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid #334155;
+}
+th { color: #94a3b8; }
+.success { color: #34d399; }
+.failed { color: #f87171; }
+#message { color: #fbbf24; }
+li { margin: 8px 0; }
+</style>
+</head>
+<body>
+<header>
+    <h1>DataHarvest</h1>
+    <p class="subtitle">Web crawling and monitoring console</p>
+</header>
+<main>
+    <div class="controls">
+        <input id="key" type="password" placeholder="Enter API key">
+        <button onclick="loadStats()">Connect / Refresh</button>
+    </div>
+    <p id="message"></p>
+    <div class="grid" id="metrics"></div>
+
+    <section>
+        <h2>Crawl History</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Run</th><th>Source</th><th>Status</th>
+                    <th>Items</th><th>Pages</th><th>Bandwidth</th>
+                </tr>
+            </thead>
+            <tbody id="runs"></tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Warnings, Errors and Anomalies</h2>
+        <ul id="alerts"></ul>
+    </section>
+
+    <section>
+        <h2>Proxy Health</h2>
+        <p id="proxy">Connect to view proxy status.</p>
+    </section>
+</main>
+
+<script>
+function bytes(n) {
+    if (n >= 1048576) return (n / 1048576).toFixed(2) + " MB";
+    if (n >= 1024) return (n / 1024).toFixed(2) + " KB";
+    return n + " B";
+}
+
+function element(tag, text, cls) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    if (cls) el.className = cls;
+    return el;
+}
+
+async function loadStats() {
+    const message = document.getElementById("message");
+    const key = document.getElementById("key").value;
+
+    message.textContent = "Loading...";
+
+    try {
+        const response = await fetch("/admin/stats", {
+            headers: {"X-API-Key": key},
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error(response.status === 401
+                ? "Invalid API key."
+                : "Request failed: " + response.status);
+        }
+
+        const data = await response.json();
+
+        const metrics = [
+            ["Total Crawls", data.total_runs],
+            ["Successful Crawls", data.successful_runs],
+            ["Failed Crawls", data.failed_runs],
+            ["Success Rate", data.success_rate + "%"],
+            ["Items Collected", data.total_items],
+            ["Pages Fetched", data.total_pages],
+            ["Bandwidth", bytes(data.total_bytes)],
+            ["Rejected Items", data.total_rejected],
+            ["Duplicates Removed", data.total_duplicates]
+        ];
+
+        const grid = document.getElementById("metrics");
+        grid.replaceChildren();
+
+        metrics.forEach(([label, value]) => {
+            const card = element("div", "", "card");
+            card.append(element("div", label, "label"));
+            card.append(element("div", value, "value"));
+            grid.append(card);
+        });
+
+        const rows = document.getElementById("runs");
+        const alerts = document.getElementById("alerts");
+        rows.replaceChildren();
+        alerts.replaceChildren();
+
+        data.recent_runs.forEach(run => {
+            const row = document.createElement("tr");
+
+            [
+                run.id, run.source, run.status,
+                run.items, run.pages, bytes(run.bytes)
+            ].forEach((value, index) => {
+                row.append(element("td", value,
+                    index === 2 ? run.status : ""));
+            });
+
+            rows.append(row);
+
+            ["warnings", "errors", "anomalies"].forEach(type => {
+                run[type].forEach(alert => {
+                    alerts.append(element("li",
+                        "Run " + run.id + " [" + type + "]: " + alert));
+                });
+            });
+        });
+
+        if (!alerts.children.length) {
+            alerts.append(element("li", "No issues reported."));
+        }
+
+        document.getElementById("proxy").textContent =
+            data.proxy_health.status === "not_configured"
+                ? "Proxy monitoring is not configured yet."
+                : data.proxy_health.status;
+
+        message.textContent = "Connected. Last refreshed: "
+            + new Date().toLocaleTimeString();
+
+    } catch (error) {
+        message.textContent = error.message;
+        document.getElementById("metrics").replaceChildren();
+        document.getElementById("runs").replaceChildren();
+        document.getElementById("alerts").replaceChildren();
+        document.getElementById("proxy").textContent = "Not connected.";
+    }
+}
+</script>
+</body>
+</html>

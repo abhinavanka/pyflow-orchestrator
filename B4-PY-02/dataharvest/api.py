@@ -388,3 +388,8 @@ def get_run(run_id: int, session: Session = Depends(get_session)):
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found.")
     return run_to_dict(run, detail=True)
+
+# Admin dashboard
+from dataharvest.admin import register_admin
+
+register_admin(app, get_session, require_api_key)
