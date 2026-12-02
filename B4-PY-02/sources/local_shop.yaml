@@ -1,0 +1,18 @@
+# A tiny shop you run yourself, so you can change prices and watch DataHarvest notice.
+name: local_shop
+start_url: http://localhost:8080/index.html
+render: static
+max_pages: 1
+delay_seconds: 0
+item_selector: div.item
+key_field: url
+fields:
+  name:
+    selector: a.name
+    attr: text
+  price:
+    selector: span.price
+    attr: text
+  url:
+    selector: a.name
+    attr: href
