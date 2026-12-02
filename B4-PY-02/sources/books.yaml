@@ -1,0 +1,22 @@
+# One crawl source. Add more files like this one to crawl more sites.
+name: books_demo
+start_url: https://books.toscrape.com/
+render: static
+max_pages: 3
+delay_seconds: 1.0
+item_selector: article.product_pod
+key_field: url
+fields:
+  title:
+    selector: h3 a
+    attr: title
+  price:
+    selector: p.price_color
+    attr: text
+  availability:
+    selector: p.availability
+    attr: text
+  url:
+    selector: h3 a
+    attr: href
+next_page_selector: li.next a
