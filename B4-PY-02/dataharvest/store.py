@@ -12,6 +12,7 @@ from dataharvest.changes import Change, broken_fields, detect_changes, layout_wa
 from dataharvest.config import SourceConfig
 from dataharvest.crawler import CrawlResult
 from dataharvest.db import ChangeRecord, CrawlRunRecord, ItemRecord, utcnow
+from dataharvest.validation import Rejected, process
 
 
 @dataclass
@@ -23,6 +24,9 @@ class RunSummary:
     changes: list[Change] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    rejected: list[Rejected] = field(default_factory=list)
+    duplicates: int = 0
+    anomalies: list[str] = field(default_factory=list)
 
     def count(self, change_type: str) -> int:
         return sum(1 for change in self.changes if change.change_type == change_type)
@@ -46,15 +50,20 @@ def save_crawl(
     session: Session, source: SourceConfig, result: CrawlResult, started_at: datetime
 ) -> RunSummary:
     previous = previous_items(session, source.name)
-    warnings = layout_warnings(result.items, previous, result.pages_fetched)
 
-    # A crawl that errored, found nothing, or lost a field to a broken selector is recorded
-    # (so you can see it) but never used as a baseline and never produces "changes".
-    failed = (
-        (not result.success)
-        or not result.items
-        or bool(broken_fields(result.items, previous))
-    )
+    # Layout checks look at the RAW extracted items: they ask "can we still read the page?".
+    extracted = set(source.fields)
+    warnings = layout_warnings(result.items, previous, result.pages_fetched, extracted)
+    layout_broken = bool(broken_fields(result.items, previous, extracted))
+
+    # Then clean, validate, enrich and de-duplicate.
+    processed = process(result.items, source, previous)
+    if result.items and not processed.items:
+        warnings.append(f"All {len(result.items)} items were rejected by validation.")
+
+    # A crawl that errored, found nothing usable, or lost a field to a broken selector is
+    # recorded (so you can see it) but never used as a baseline and never produces "changes".
+    failed = (not result.success) or not processed.items or layout_broken
     run = CrawlRunRecord(
         source=source.name,
         started_at=started_at,
@@ -62,9 +71,13 @@ def save_crawl(
         status="failed" if failed else "success",
         pages_fetched=result.pages_fetched,
         bytes_downloaded=result.bytes_downloaded,
-        items_count=len(result.items),
+        items_count=len(processed.items),
         errors=list(result.errors),
         warnings=warnings,
+        rejected_count=len(processed.rejected),
+        duplicate_count=processed.duplicates,
+        anomalies=processed.anomalies,
+        rejections=[{"key": r.key, "reasons": r.reasons} for r in processed.rejected[:20]],
     )
     session.add(run)
     session.flush()  # gives the run its id
@@ -72,20 +85,23 @@ def save_crawl(
     summary = RunSummary(
         run_id=run.id,
         status=run.status,
-        item_count=len(result.items),
+        item_count=len(processed.items),
         warnings=warnings,
         errors=list(result.errors),
+        rejected=processed.rejected,
+        duplicates=processed.duplicates,
+        anomalies=processed.anomalies,
     )
 
     if not failed:
-        for item in result.items:
+        for item in processed.items:
             key = item.get(source.key_field)
             session.add(ItemRecord(run_id=run.id, item_key=str(key), data=item))
 
         if previous is None:
             summary.first_run = True  # nothing to compare with yet: this run is the baseline
         else:
-            summary.changes = detect_changes(previous, result.items, source.key_field)
+            summary.changes = detect_changes(previous, processed.items, source.key_field)
             for change in summary.changes:
                 session.add(
                     ChangeRecord(

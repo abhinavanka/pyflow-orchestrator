@@ -43,6 +43,14 @@ def cmd_crawl(args: argparse.Namespace) -> int:
                 print(f"    {change.change_type.upper()} {change.item_key}")
         if len(summary.changes) > 15:
             print(f"    ... and {len(summary.changes) - 15} more (see the 'changes' command)")
+    print(
+        f"  Validation: {summary.item_count} valid, {len(summary.rejected)} rejected, "
+        f"{summary.duplicates} duplicates removed"
+    )
+    for rejected in summary.rejected[:5]:
+        print(f"    REJECTED {rejected.key}: {'; '.join(rejected.reasons)}")
+    for anomaly in summary.anomalies:
+        print("  ANOMALY:", anomaly)
     for warning in summary.warnings:
         print("  WARNING:", warning)
     for error in summary.errors:

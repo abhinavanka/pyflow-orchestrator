@@ -41,6 +41,10 @@ class CrawlRunRecord(Base):
     items_count: Mapped[int] = mapped_column(Integer, default=0)
     errors: Mapped[list[str]] = mapped_column(JSON, default=list)
     warnings: Mapped[list[str]] = mapped_column(JSON, default=list)
+    rejected_count: Mapped[int] = mapped_column(Integer, default=0)
+    duplicate_count: Mapped[int] = mapped_column(Integer, default=0)
+    anomalies: Mapped[list[str]] = mapped_column(JSON, default=list)
+    rejections: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
 
 
 class ItemRecord(Base):

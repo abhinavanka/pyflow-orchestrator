@@ -14,6 +14,8 @@ class FieldRule(BaseModel):
 
     selector: str
     attr: str = "text"  # "text" = the visible text, otherwise an HTML attribute such as href
+    type: Literal["text", "price", "number", "url"] = "text"  # how to validate and clean it
+    required: bool = False  # items missing a required field are rejected
 
 
 class SourceConfig(BaseModel):

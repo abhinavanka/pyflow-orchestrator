@@ -46,8 +46,8 @@ def detect_changes(
             continue
         before = old[key]
         for field in sorted(set(before) | set(item)):
-            if field == key_field:
-                continue
+            if field == key_field or field.startswith("_"):
+                continue  # the key itself and internal fields (like _hash) are not "changes"
             if before.get(field) != item.get(field):
                 changed.append(
                     Change("changed", key, field, _text(before.get(field)), _text(item.get(field)))
@@ -57,11 +57,19 @@ def detect_changes(
     return added + changed + removed
 
 
-def fill_rates(items: list[dict[str, Any]]) -> dict[str, float]:
-    """For each field, the share of items where it has a value (0.0 to 1.0)."""
+def fill_rates(
+    items: list[dict[str, Any]], only_fields: set[str] | None = None
+) -> dict[str, float]:
+    """For each field, the share of items where it has a value (0.0 to 1.0).
+
+    Internal fields (starting with "_") are skipped. `only_fields` limits the result to
+    the fields the crawler actually extracts, ignoring ones added later by enrichment.
+    """
     if not items:
         return {}
-    fields = {field for item in items for field in item}
+    fields = {field for item in items for field in item if not field.startswith("_")}
+    if only_fields is not None:
+        fields &= only_fields
     return {
         field: sum(1 for item in items if item.get(field) not in (None, "")) / len(items)
         for field in sorted(fields)
@@ -69,7 +77,9 @@ def fill_rates(items: list[dict[str, Any]]) -> dict[str, float]:
 
 
 def broken_fields(
-    current: list[dict[str, Any]], previous: list[dict[str, Any]] | None
+    current: list[dict[str, Any]],
+    previous: list[dict[str, Any]] | None,
+    only_fields: set[str] | None = None,
 ) -> list[tuple[str, float, float]]:
     """Fields that were nearly always filled last run but are mostly empty now.
 
@@ -78,7 +88,7 @@ def broken_fields(
     """
     if not previous or not current:
         return []
-    before, now = fill_rates(previous), fill_rates(current)
+    before, now = fill_rates(previous, only_fields), fill_rates(current, only_fields)
     return [
         (field, old_rate, now.get(field, 0.0))
         for field, old_rate in before.items()
@@ -90,6 +100,7 @@ def layout_warnings(
     current: list[dict[str, Any]],
     previous: list[dict[str, Any]] | None,
     pages_fetched: int,
+    only_fields: set[str] | None = None,
 ) -> list[str]:
     """Signs that the website's layout changed and the selectors no longer fit."""
     warnings: list[str] = []
@@ -100,7 +111,7 @@ def layout_warnings(
         )
         return warnings
 
-    for field, old_rate, new_rate in broken_fields(current, previous):
+    for field, old_rate, new_rate in broken_fields(current, previous, only_fields):
         warnings.append(
             f"Field '{field}' was filled in {old_rate:.0%} of items last run but only "
             f"{new_rate:.0%} now: its selector may be broken."

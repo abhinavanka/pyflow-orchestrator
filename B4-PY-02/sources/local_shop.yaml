@@ -10,9 +10,13 @@ fields:
   name:
     selector: a.name
     attr: text
+    required: true
   price:
     selector: span.price
     attr: text
+    type: price
+    required: true
   url:
     selector: a.name
     attr: href
+    type: url

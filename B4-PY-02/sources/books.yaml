@@ -10,13 +10,17 @@ fields:
   title:
     selector: h3 a
     attr: title
+    required: true
   price:
     selector: p.price_color
     attr: text
+    type: price
+    required: true
   availability:
     selector: p.availability
     attr: text
   url:
     selector: h3 a
     attr: href
+    type: url
 next_page_selector: li.next a
