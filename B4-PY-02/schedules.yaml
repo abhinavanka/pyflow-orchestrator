@@ -1,0 +1,8 @@
+timezone: UTC
+
+jobs:
+  books:
+    source: sources/books.yaml
+    interval_seconds: 300
+
+

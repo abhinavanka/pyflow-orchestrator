@@ -15,6 +15,7 @@ dependencies = [
     "sqlalchemy>=2.0",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
+    "celery[redis]>=5.4",
 ]
 
 [project.optional-dependencies]
@@ -29,3 +30,4 @@ pythonpath = ["."]
 
 [tool.setuptools.package-data]
 dataharvest = ["dashboard.html"]
+

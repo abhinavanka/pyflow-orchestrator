@@ -2,3 +2,7 @@ dataharvest.db
 *.egg-info/
 __pycache__/
 .pytest_cache/
+
+# Celery Beat runtime files
+celerybeat-schedule*
+celerybeat.pid
