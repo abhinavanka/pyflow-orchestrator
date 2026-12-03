@@ -188,10 +188,27 @@ async function loadStats() {
             alerts.append(element("li", "No issues reported."));
         }
 
-        document.getElementById("proxy").textContent =
-            data.proxy_health.status === "not_configured"
-                ? "Proxy monitoring is not configured yet."
-                : data.proxy_health.status;
+
+const proxyPanel = document.getElementById("proxy");
+        const health = data.proxy_health;
+
+        proxyPanel.style.whiteSpace = "pre-line";
+
+        if (health.status === "not_configured") {
+            proxyPanel.textContent = "No proxies configured. Direct crawling enabled.";
+        } else if (health.status === "unavailable") {
+            proxyPanel.textContent = "Proxy monitoring service unavailable.";
+        } else {
+            proxyPanel.textContent = health.proxies.map(p =>
+                "Proxy " + p.id +
+                " | Status: " + p.status +
+                " | Successes: " + p.successes +
+                " | Failures: " + p.failures +
+                " | Success rate: " +
+                (p.success_rate === null ? "N/A" : p.success_rate + "%")
+            ).join("\n");
+        }
+
 
         message.textContent = "Connected. Last refreshed: "
             + new Date().toLocaleTimeString();

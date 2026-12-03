@@ -17,6 +17,8 @@ import httpx
 from bs4 import BeautifulSoup
 
 from dataharvest.config import SourceConfig, load_source
+from dataharvest.throttling import fetch_with_retry, fetch_browser_with_retry
+from dataharvest.transport import make_http_client
 
 USER_AGENT = "DataHarvestBot/0.1 (internship project)"
 
@@ -48,6 +50,17 @@ class RobotsCache:
             self.parsers[origin] = self._load(origin)
         return self.parsers[origin].can_fetch(USER_AGENT, url)
 
+    def crawl_delay(self, url):
+        parts = urlparse(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+
+        if origin not in self.parsers:
+            self.parsers[origin] = self._load(origin)
+
+        parser = self.parsers[origin]
+
+        return parser.crawl_delay(USER_AGENT) or 0
+
     def _load(self, origin: str) -> robotparser.RobotFileParser:
         parser = robotparser.RobotFileParser()
         try:
@@ -57,7 +70,7 @@ class RobotsCache:
             return parser
         if response.status_code == 200:
             parser.parse(response.text.splitlines())
-        elif response.status_code >= 500 or response.status_code in (401, 403):
+        elif response.status_code not in (404, 410):
             parser.disallow_all = True
         else:
             parser.allow_all = True  # no robots.txt means no restrictions
@@ -95,19 +108,57 @@ def parse_page(
     return items, next_url
 
 
+def fetch_allowed(client, url, source, robots, sleep):
+    """Follow redirects only after checking destination rules."""
+
+    for _ in range(11):
+        if not robots.allowed(url):
+            raise httpx.RequestError(
+                f"Blocked by robots.txt: {url}"
+            )
+
+        response = fetch_with_retry(
+            client, url, source, sleep,
+            allow_redirect=True,
+        )
+
+        if not response.is_redirect:
+            return response
+
+        location = response.headers.get("Location")
+
+        if not location:
+            response.raise_for_status()
+
+        next_url = urljoin(url, location)
+
+        if urlparse(next_url).scheme not in ("http", "https"):
+            raise httpx.RequestError(
+                "Unsupported redirect scheme"
+            )
+
+        delay = source.delay_seconds
+
+        if source.respect_crawl_delay:
+            delay = max(delay, robots.crawl_delay(url))
+
+        sleep(delay)
+        url = next_url
+
+    raise httpx.RequestError("Too many redirects")
+
+
 def crawl(
     source: SourceConfig,
     client: httpx.Client | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> CrawlResult:
-    if source.render != "static":
-        raise NotImplementedError("JavaScript rendering is added in a later step.")
+    if source.render == "js":
+        return crawl_js(source, client=client, sleep=sleep)
 
     own_client = client is None
     if client is None:
-        client = httpx.Client(
-            headers={"User-Agent": USER_AGENT}, timeout=20, follow_redirects=True
-        )
+        client = make_http_client(source, USER_AGENT)
 
     result = CrawlResult(source.name)
     robots = RobotsCache(client)
@@ -118,8 +169,9 @@ def crawl(
                 result.errors.append(f"Blocked by robots.txt: {url}")
                 break
             try:
-                response = client.get(url)
-                response.raise_for_status()
+                response = fetch_allowed(
+                    client, url, source, robots, sleep
+                )
             except httpx.HTTPError as exc:
                 result.errors.append(f"{url}: {exc}")
                 break
@@ -131,10 +183,86 @@ def crawl(
             result.items.extend(items)
 
             if url and result.pages_fetched < source.max_pages:
-                sleep(source.delay_seconds)
+                delay = source.delay_seconds
+
+                if source.respect_crawl_delay:
+                    delay = max(delay, robots.crawl_delay(url))
+
+                sleep(delay)
     finally:
         if own_client:
             client.close()
+    return result
+
+
+
+def crawl_js(source, client=None, sleep=time.sleep):
+    """Crawl JavaScript-rendered pages with existing extraction rules."""
+    from dataharvest.renderer import BrowserRenderer
+
+    own_client = client is None
+
+    if client is None:
+        client = make_http_client(source, USER_AGENT)
+
+    result = CrawlResult(source.name)
+    robots = RobotsCache(client)
+    url = source.start_url
+
+    try:
+        renderer_class = BrowserRenderer
+
+        if source.use_proxies:
+            from dataharvest.browser_proxy import ProxyBrowserRenderer
+            renderer_class = ProxyBrowserRenderer
+
+        with renderer_class(source, USER_AGENT) as renderer:
+            renderer.navigation_guard = robots.allowed
+            while url and result.pages_fetched < source.max_pages:
+                if not robots.allowed(url):
+                    result.errors.append(
+                        f"Blocked by robots.txt: {url}"
+                    )
+                    break
+
+                try:
+                    html, final_url, size = fetch_browser_with_retry(
+                        renderer, url, source, sleep
+                    )
+                except Exception as exc:
+                    result.errors.append(f"{url}: {exc}")
+                    break
+
+                if not robots.allowed(final_url):
+                    result.errors.append(
+                        f"Blocked by robots.txt: {final_url}"
+                    )
+                    break
+
+                result.pages_fetched += 1
+                result.bytes_downloaded += size
+
+                items, url = parse_page(
+                    html, final_url, source
+                )
+
+                result.items.extend(items)
+
+                if url and result.pages_fetched < source.max_pages:
+                    delay = source.delay_seconds
+
+                    if source.respect_crawl_delay:
+                        delay = max(delay, robots.crawl_delay(url))
+
+                    sleep(delay)
+
+    except Exception as exc:
+        result.errors.append(f"Browser error: {exc}")
+
+    finally:
+        if own_client:
+            client.close()
+
     return result
 
 

@@ -28,6 +28,19 @@ class SourceConfig(BaseModel):
     next_page_selector: str | None = None
     max_pages: int = Field(default=1, ge=1, le=500)
     delay_seconds: float = Field(default=1.0, ge=0)
+    max_retries: int = Field(default=3, ge=0, le=10)
+    backoff_seconds: float = Field(default=1.0, gt=0)
+    max_backoff_seconds: float = Field(default=60.0, gt=0)
+    respect_crawl_delay: bool = True
+    use_proxies: bool = False
+    proxy_failure_threshold: int = Field(default=3, ge=1)
+    proxy_cooldown_seconds: int = Field(default=60, ge=1)
+
+
+    browser_timeout_ms: int = Field(default=30000, ge=1000, le=120000)
+    wait_for_selector: str | None = None
+    render_wait_ms: int = Field(default=0, ge=0, le=30000)
+
 
     @field_validator("start_url")
     @classmethod

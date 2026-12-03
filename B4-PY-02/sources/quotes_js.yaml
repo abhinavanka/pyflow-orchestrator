@@ -1,0 +1,25 @@
+name: quotes_js
+start_url: https://quotes.toscrape.com/js/
+render: js
+
+item_selector: div.quote
+
+fields:
+  quote:
+    selector: span.text
+    type: text
+    required: true
+
+  author:
+    selector: small.author
+    type: text
+    required: true
+
+
+key_field: quote
+next_page_selector: li.next a
+max_pages: 3
+delay_seconds: 2
+browser_timeout_ms: 30000
+wait_for_selector: div.quote
+render_wait_ms: 500

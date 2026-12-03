@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from dataharvest.db import CrawlRunRecord
+from dataharvest.proxies import get_proxy_health
 
 
 def register_admin(app, get_session, require_api_key):
@@ -41,10 +42,7 @@ def register_admin(app, get_session, require_api_key):
             "total_bytes": sum(r.bytes_downloaded for r in runs),
             "total_rejected": sum(r.rejected_count or 0 for r in runs),
             "total_duplicates": sum(r.duplicate_count or 0 for r in runs),
-            "proxy_health": {
-                "status": "not_configured",
-                "proxies": [],
-            },
+            "proxy_health": get_proxy_health(),
             "recent_runs": [
                 {
                     "id": r.id,
