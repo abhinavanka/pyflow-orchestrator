@@ -13,6 +13,7 @@ dependencies = [
     "pyyaml>=6.0",
     "pydantic>=2.6",
     "sqlalchemy>=2.0",
+    "psycopg[binary]>=3.1",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
     "celery[redis]>=5.4",
@@ -31,4 +32,3 @@ pythonpath = ["."]
 
 [tool.setuptools.package-data]
 dataharvest = ["dashboard.html"]
-
