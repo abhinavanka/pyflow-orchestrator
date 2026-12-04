@@ -1,4 +1,5 @@
-const BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+// Empty VITE_API_URL means "same address as this page" (the hosted build).
+const BASE = import.meta.env.VITE_API_URL ?? (import.meta.env.PROD ? "" : "http://localhost:8000");
 
 async function request(method, path) {
   const response = await fetch(BASE + path, { method });
@@ -33,3 +34,4 @@ export const api = {
   resumeRun: (id) => request("POST", `/runs/${id}/resume`),
   getMetrics: () => request("GET", "/metrics"),
 };
+

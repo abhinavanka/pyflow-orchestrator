@@ -1,0 +1,45 @@
+{
+  "dag_id": "failing_task_demo",
+  "description": "One task always fails: downstream tasks are skipped as upstream_failed, independent branches still run.",
+  "tasks": [
+    {
+      "task_id": "start",
+      "operation": "echo",
+      "params": {
+        "message": "start"
+      }
+    },
+    {
+      "task_id": "broken_step",
+      "operation": "fail",
+      "params": {
+        "message": "database connection refused"
+      },
+      "depends_on": [
+        "start"
+      ],
+      "retries": 1,
+      "retry_delay": 1
+    },
+    {
+      "task_id": "after_broken",
+      "operation": "echo",
+      "params": {
+        "message": "never runs"
+      },
+      "depends_on": [
+        "broken_step"
+      ]
+    },
+    {
+      "task_id": "independent_branch",
+      "operation": "sleep",
+      "params": {
+        "seconds": 1
+      },
+      "depends_on": [
+        "start"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "dag_id": "etl_pipeline",
+  "description": "Classic ETL: extract, clean two sources in parallel, join, then load.",
+  "tasks": [
+    {
+      "task_id": "extract",
+      "operation": "echo",
+      "params": {
+        "message": "extracted 1,000 rows"
+      }
+    },
+    {
+      "task_id": "clean_users",
+      "operation": "sleep",
+      "params": {
+        "seconds": 2
+      },
+      "depends_on": [
+        "extract"
+      ]
+    },
+    {
+      "task_id": "clean_orders",
+      "operation": "sleep",
+      "params": {
+        "seconds": 3
+      },
+      "depends_on": [
+        "extract"
+      ]
+    },
+    {
+      "task_id": "join",
+      "operation": "add",
+      "params": {
+        "values": [
+          1000,
+          250
+        ]
+      },
+      "depends_on": [
+        "clean_users",
+        "clean_orders"
+      ]
+    },
+    {
+      "task_id": "load",
+      "operation": "echo",
+      "params": {
+        "message": "loaded into warehouse"
+      },
+      "depends_on": [
+        "join"
+      ]
+    }
+  ]
+}

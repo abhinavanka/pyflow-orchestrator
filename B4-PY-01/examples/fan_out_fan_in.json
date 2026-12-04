@@ -1,0 +1,80 @@
+{
+  "dag_id": "fan_out_fan_in",
+  "description": "One task fans out to five parallel workers, which fan back in to a single summary task.",
+  "tasks": [
+    {
+      "task_id": "split",
+      "operation": "echo",
+      "params": {
+        "message": "split input into 5 chunks"
+      }
+    },
+    {
+      "task_id": "worker_1",
+      "operation": "sleep",
+      "params": {
+        "seconds": 2
+      },
+      "depends_on": [
+        "split"
+      ]
+    },
+    {
+      "task_id": "worker_2",
+      "operation": "sleep",
+      "params": {
+        "seconds": 3
+      },
+      "depends_on": [
+        "split"
+      ]
+    },
+    {
+      "task_id": "worker_3",
+      "operation": "sleep",
+      "params": {
+        "seconds": 1
+      },
+      "depends_on": [
+        "split"
+      ]
+    },
+    {
+      "task_id": "worker_4",
+      "operation": "sleep",
+      "params": {
+        "seconds": 4
+      },
+      "depends_on": [
+        "split"
+      ]
+    },
+    {
+      "task_id": "worker_5",
+      "operation": "sleep",
+      "params": {
+        "seconds": 2
+      },
+      "depends_on": [
+        "split"
+      ]
+    },
+    {
+      "task_id": "summarize",
+      "operation": "multiply",
+      "params": {
+        "values": [
+          5,
+          20
+        ]
+      },
+      "depends_on": [
+        "worker_1",
+        "worker_2",
+        "worker_3",
+        "worker_4",
+        "worker_5"
+      ]
+    }
+  ]
+}

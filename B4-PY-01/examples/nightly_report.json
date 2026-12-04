@@ -1,0 +1,34 @@
+{
+  "dag_id": "nightly_report",
+  "description": "Runs on a cron schedule (every 5 minutes in this demo) so you can watch the scheduler trigger runs on its own.",
+  "schedule": "*/5 * * * *",
+  "tasks": [
+    {
+      "task_id": "collect",
+      "operation": "echo",
+      "params": {
+        "message": "collected metrics"
+      }
+    },
+    {
+      "task_id": "build_report",
+      "operation": "sleep",
+      "params": {
+        "seconds": 1
+      },
+      "depends_on": [
+        "collect"
+      ]
+    },
+    {
+      "task_id": "send",
+      "operation": "echo",
+      "params": {
+        "message": "report sent"
+      },
+      "depends_on": [
+        "build_report"
+      ]
+    }
+  ]
+}

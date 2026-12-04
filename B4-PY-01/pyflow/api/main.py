@@ -10,7 +10,12 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
+import os
+from pathlib import Path
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, model_validator
 from croniter import croniter
@@ -22,12 +27,16 @@ from pyflow import __version__, runner
 from pyflow.db import DagRecord, RunRecord, TaskLogRecord, get_session, init_db
 from pyflow.definitions import DAGDefinition, build_dag
 from pyflow.scheduler import start_scheduler, stop_scheduler
+from pyflow.seed import seed_examples
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
     runner.mark_interrupted_runs()
+
+    if os.getenv("PYFLOW_SEED_EXAMPLES") == "1":
+        seed_examples()
 
     scheduler_task = start_scheduler()
 
@@ -447,3 +456,27 @@ def receive_alert(payload: dict[str, Any]):
 @app.get("/alerts/sink")
 def list_received_alerts():
     return received_alerts
+
+
+# -- web console (the built React app, served by the API when present) ----------
+
+
+class SPAFiles(StaticFiles):
+    """Static files that fall back to index.html, so page refreshes work in the console."""
+
+    async def get_response(self, path, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code == 404:
+                return await super().get_response("index.html", scope)
+            raise
+
+
+_console_dir = Path(os.getenv("PYFLOW_STATIC_DIR", "static"))
+if (_console_dir / "index.html").is_file():
+    app.mount("/console", SPAFiles(directory=_console_dir), name="console")
+
+    @app.get("/", include_in_schema=False)
+    def console_redirect():
+        return RedirectResponse("/console/")
