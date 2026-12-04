@@ -31,4 +31,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]" pytest pytest-asyncio httpx
+      - run: python -m playwright install --with-deps chromium
       - run: python -m pytest -q
