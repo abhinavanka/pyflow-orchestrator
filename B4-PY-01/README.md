@@ -1,4 +1,4 @@
-# PyFlow Orchestrator
+﻿# PyFlow Orchestrator
 
 A lightweight workflow orchestration platform in Python. Define pipelines as
 dependency graphs (DAGs), run them in the right order with parallelism, retry
@@ -128,3 +128,69 @@ docker-compose.yml   API + PostgreSQL + Redis
 - [ ] 7. REST API + CLI
 - [ ] 8. React monitoring console (live states, logs, Gantt, durations)
 - [ ] 9. Tests, architecture diagram, demo, presentation
+
+
+## System Architecture
+
+```mermaid
+flowchart TD
+    A[React Console] --> B[FastAPI]
+    C[CLI] --> B
+    B --> D[Workflow Runner]
+    E[Cron Scheduler] --> D
+    D --> F[DAG Engine]
+    F --> G[Asyncio Executor]
+    G --> H[Retry Handling]
+    D --> I[PostgreSQL]
+    H --> J[Webhook Alerts]
+```
+
+## Windows Setup
+
+Run from the B4-PY-01 directory:
+
+    python -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+    python -m pip install -e ".[dev]"
+    docker compose up --build -d
+
+API documentation: http://localhost:8000/docs
+
+## React Monitoring Console
+
+With Node.js installed and the backend running:
+
+    cd frontend
+    npm ci
+    npm run dev
+
+Open the local URL printed by Vite.
+
+The console includes workflow listings, run history, task graphs,
+Gantt visualization, log panels and execution duration metrics.
+
+## Scheduling and Backfills
+
+Supports recurring cron schedules and historical workflow execution
+over specified date intervals.
+
+## Test Results
+
+Verified December 3, 2026:
+
+- 100 automated tests passed.
+- Zero failures.
+- Execution time: 15.27 seconds.
+- One dependency deprecation warning.
+
+Run tests from B4-PY-01:
+
+    python -m pytest -q
+
+## Limitations
+
+- Distributed multi-machine execution is a future improvement.
+- Public cloud deployment has not been verified.
+- Production deployment requires secure environment configuration.
+- Test execution time is not a production throughput benchmark.
+

@@ -10,7 +10,9 @@ finish normally).
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import inspect
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -111,6 +113,9 @@ async def run_dag(
     run = RunResult(dag.dag_id, {tid: TaskResult(tid) for tid in dag.tasks}, started_at=_now())
     waiting_on = {tid: set(t.upstream) for tid, t in dag.tasks.items()}
     semaphore = asyncio.Semaphore(max_concurrency)
+    # A pool as large as max_concurrency, so blocking tasks really run that many at once
+    # (the default thread pool is smaller on machines with few CPU cores).
+    pool = ThreadPoolExecutor(max_workers=max_concurrency, thread_name_prefix="pyflow-task")
     in_flight: dict[asyncio.Task[None], str] = {}
     launched: set[str] = set()
 
@@ -142,7 +147,10 @@ async def run_dag(
                     if inspect.iscoroutinefunction(task.fn):
                         result.result = await task.fn()
                     else:
-                        result.result = await asyncio.to_thread(task.fn)
+                        context = contextvars.copy_context()
+                        result.result = await asyncio.get_running_loop().run_in_executor(
+                            pool, context.run, task.fn
+                        )
                     result.error = None
                     result.state = TaskState.SUCCESS
                     log(
@@ -210,5 +218,6 @@ async def run_dag(
                 skip_descendants(task_id)
         launch_ready()
 
+    pool.shutdown(wait=False)
     run.finished_at = _now()
     return run

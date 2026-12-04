@@ -21,7 +21,7 @@ from pydantic import BaseModel, model_validator
 from croniter import croniter
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from pyflow import __version__, runner
 from pyflow.db import DagRecord, RunRecord, TaskLogRecord, get_session, init_db
@@ -329,7 +329,7 @@ def list_runs(
     status: str | None = None,
     session: Session = Depends(get_session),
 ):
-    query = select(RunRecord).order_by(RunRecord.started_at)
+    query = select(RunRecord).options(selectinload(RunRecord.tasks)).order_by(RunRecord.started_at)
     if dag_id:
         query = query.where(RunRecord.dag_id == dag_id)
     if status:
