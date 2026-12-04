@@ -1,5 +1,7 @@
 # Python Development Internship Projects
 
+![tests](https://github.com/abhinavanka/pyflow-orchestrator/actions/workflows/tests.yml/badge.svg)
+
 Two engineering projects for the Python Development specialization track.
 
 | Project | What it is | Live demo | Tests |
