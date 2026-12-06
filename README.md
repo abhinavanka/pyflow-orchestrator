@@ -57,3 +57,12 @@ Measured on one development computer (Python 3.14.7, Windows 11). Full tables an
 Abhina Vanka
 
 Python Development Internship
+
+## Demo videos, slides and reflections
+
+- [PyFlow demo video](https://drive.google.com/file/d/1EJaY7FjYlwS5hCLkNDuzo-p2yXonnUvN/view)
+- [DataHarvest demo video](https://drive.google.com/file/d/1mw-Zllh_HwT2ezyfoIFp_w3_xDisXcXa/view)
+- [All submission files on Google Drive](https://drive.google.com/drive/folders/1LAYb7gcUnAaLUpWW78il3XD6F3CEEhbJ)
+- [Presentation (PDF)](docs/Presentation.pdf)
+- [Reflection: PyFlow](docs/REFLECTION_PyFlow.md)
+- [Reflection: DataHarvest](docs/REFLECTION_DataHarvest.md)
